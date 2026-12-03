@@ -1,3 +1,8 @@
+## Machine names
+
+- `homelab` always refers to the high-end machine.
+- `mamas-cloud` is the TrueNAS machine. Use the TrueNAS connector for `mamas-cloud`.
+
 <!-- context7 -->
 Use the `ctx7` CLI to fetch current documentation whenever the user asks about a library, framework, SDK, API, CLI tool, or cloud service — even well-known ones like React, Next.js, Prisma, Express, Tailwind, Django, or Spring Boot. This includes API syntax, configuration, version migration, library-specific debugging, setup instructions, and CLI tool usage. Use even when you think you know the answer — your training data may not reflect recent changes. Prefer this over web search for library docs.
 
