@@ -1,0 +1,3 @@
+interface:
+  display_name: "Homelab Desktop"
+  short_description: "Operate the homelab desktop, Windows VM, and audio"

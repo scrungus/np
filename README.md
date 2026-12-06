@@ -61,8 +61,9 @@ The first switch backs up existing files that the profile takes over, including
 Zsh startup files. The profile uses the installed Codex CLI from `~/.local/bin`
 and the existing Neovim checkout at `~/.config/nvim`. Run `c` for Codex with
 terminal bell notifications, or `np` to switch to a new generation without
-restarting Zellij. Host-specific agent skills can live alongside the shared
-skills in `~/.agents/skills`.
+restarting Zellij. The homelab profile also manages the `homelab-desktop` skill
+from `agent-config/homelab/skills/homelab-desktop`, alongside the shared skills
+in `~/.agents/skills`. This skill is not installed by the Mac profile.
 
 ## Work integration
 

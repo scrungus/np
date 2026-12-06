@@ -10,6 +10,11 @@
     ];
   };
 
+  home.file.".agents/skills/homelab-desktop" = {
+    source = ../agent-config/homelab/skills/homelab-desktop;
+    recursive = true;
+  };
+
   programs.zsh = {
     shellAliases = {
       claude = "codex";
