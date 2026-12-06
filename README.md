@@ -1,8 +1,8 @@
 # Home Manager
 
-Shared Zellij, Kitty and Neovim setup for the Mac and the Ubuntu workstation.
-Run Zellij on the workstation and launch `c` there. The work config owns the
-Claude alias and any private SSH configuration.
+Shared Zellij, Kitty, and editor configuration for Mac, homelab, and work.
+The standalone Mac and homelab profiles also share Zsh and the Codex agent
+configuration.
 
 ## Mac
 
@@ -10,13 +10,13 @@ With Nix installed, build the standalone profile first:
 
 ```sh
 nix flake lock
-nix build .#homeConfigurations.mac.activationPackage
+nix build '.#homeConfigurations.mac.activationPackage'
 ```
 
 When ready, back up the existing Zsh and Kitty files during activation:
 
 ```sh
-nix run github:nix-community/home-manager -- -b before-home-manager switch --flake .#mac
+nix run github:nix-community/home-manager -- -b before-home-manager switch --flake '.#mac'
 ```
 
 Open a fresh shell and check that `zellij --version` reports 0.46 or later.
@@ -42,6 +42,27 @@ The Mac profile installs [Try Omarchy](https://tryomarchy.com/) under
 `~/Applications/Home Manager Apps`. Open it and choose **Launch Omarchy**
 to download the guest image and start setup. The guest runs in a virtual
 machine and needs about 15 GB of free space.
+
+## Homelab
+
+The standalone `homelab` profile targets `scrungus` on x86-64 Ubuntu. When
+using Ubuntu's `nix-setup-systemd` package, grant your user access to the Nix
+daemon with `sudo usermod -aG nix-users "$USER"`, then start a fresh login
+session so the new group takes effect. Run these commands from `~/home-manager`:
+
+```sh
+nix --extra-experimental-features 'nix-command flakes' build '.#homeConfigurations.homelab.activationPackage'
+NIX_CONFIG='experimental-features = nix-command flakes' \
+  nix run --inputs-from . home-manager -- \
+  -b before-home-manager switch --flake '.#homelab'
+```
+
+The first switch backs up existing files that the profile takes over, including
+Zsh startup files. The profile uses the installed Codex CLI from `~/.local/bin`
+and the existing Neovim checkout at `~/.config/nvim`. Run `c` for Codex with
+terminal bell notifications, or `np` to switch to a new generation without
+restarting Zellij. Host-specific agent skills can live alongside the shared
+skills in `~/.agents/skills`.
 
 ## Work integration
 
