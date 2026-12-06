@@ -18,7 +18,7 @@
   programs.zsh = {
     shellAliases = {
       claude = "codex";
-      np = "home-manager --extra-experimental-features 'nix-command flakes' switch --flake \"$HOME/home-manager#homelab\"";
+      np = "home-manager --extra-experimental-features 'nix-command flakes' switch --flake \"$HOME/np#homelab\"";
     };
     envExtra = ''
       [[ ! -r "$HOME/.cargo/env" ]] || source "$HOME/.cargo/env"

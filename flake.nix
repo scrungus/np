@@ -1,5 +1,5 @@
 {
-  description = "Shared terminal and editor setup for home and work";
+  description = "np: shared Home Manager profiles for home and work";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";

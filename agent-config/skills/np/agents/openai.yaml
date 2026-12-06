@@ -1,0 +1,3 @@
+interface:
+  display_name: "np — Home Manager"
+  short_description: "Maintain and apply the shared Home Manager profiles"

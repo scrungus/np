@@ -1,8 +1,17 @@
-# Home Manager
+# np
 
 Shared Zellij, Kitty, and editor configuration for Mac, homelab, and work.
 The standalone Mac and homelab profiles also share Zsh and the Codex agent
 configuration.
+
+Repository: `https://github.com/scrungus/np`. The checkout is `~/np` on the
+homelab and `~/Documents/code/np` on Mac. This repository was previously named
+`home-manager`; Home Manager itself and its upstream dependency keep their names.
+The Mac `np` wrapper also accepts the old checkout path during migration.
+
+The shared `$np` agent skill documents how to maintain, validate, and apply
+these profiles. Its source is `agent-config/skills/np` and Home Manager installs
+it under `~/.agents/skills/np` on both platforms.
 
 ## Mac
 
@@ -48,7 +57,7 @@ machine and needs about 15 GB of free space.
 The standalone `homelab` profile targets `scrungus` on x86-64 Ubuntu. When
 using Ubuntu's `nix-setup-systemd` package, grant your user access to the Nix
 daemon with `sudo usermod -aG nix-users "$USER"`, then start a fresh login
-session so the new group takes effect. Run these commands from `~/home-manager`:
+session so the new group takes effect. Run these commands from `~/np`:
 
 ```sh
 nix --extra-experimental-features 'nix-command flakes' build '.#homeConfigurations.homelab.activationPackage'
