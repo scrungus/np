@@ -36,8 +36,8 @@ in
     shellAliases.np = "_apply_home_manager";
     initContent = ''
       _apply_home_manager() {
-        local config_dir="$HOME/Documents/code/np"
-        [[ -d "$config_dir" ]] || config_dir="$HOME/Documents/code/home-manager"
+        local config_dir="$HOME/code/np"
+        [[ -f "$config_dir/flake.nix" ]] || config_dir="$HOME/code/home-manager"
         command home-manager --extra-experimental-features 'nix-command flakes' switch \
           --flake "$config_dir#mac" "$@"
       }

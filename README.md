@@ -5,9 +5,9 @@ The standalone Mac and homelab profiles also share Zsh and the Codex agent
 configuration.
 
 Repository: `https://github.com/scrungus/np`. The checkout is `~/np` on the
-homelab and `~/Documents/code/np` on Mac. This repository was previously named
+homelab and `~/code/np` on Mac. This repository was previously named
 `home-manager`; Home Manager itself and its upstream dependency keep their names.
-The Mac `np` wrapper also accepts the old checkout path during migration.
+The Mac `np` wrapper also accepts `~/code/home-manager`.
 
 The shared `$np` agent skill documents how to maintain, validate, and apply
 these profiles. Its source is `agent-config/skills/np` and Home Manager installs

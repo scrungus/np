@@ -7,7 +7,7 @@ description: Maintain the user's shared Home Manager configuration, agent skills
 
 Work in the user's existing configuration checkout. Inspect its current path, Git remote, working tree, and `flake.nix` before editing. Locate the checkout rather than assuming the invoking shell is inside it. Never overwrite unrelated changes or update `flake.lock` incidentally.
 
-The repository is `scrungus/np` on GitHub. The homelab checkout is `/home/scrungus/np`, with `/home/scrungus/home-manager` retained as a compatibility symlink. The Mac's intended checkout is `/Users/tyler/Documents/code/np`; its wrapper also accepts the previous `home-manager` directory until that machine is migrated. Recheck these paths when working in another environment.
+The repository is `scrungus/np` on GitHub. The homelab checkout is `/home/scrungus/np`, with `/home/scrungus/home-manager` retained as a compatibility symlink. The Mac wrapper checks `~/code/np` first and also accepts `~/code/home-manager`. Recheck these paths when working in another environment.
 
 ## Configuration layout
 
