@@ -1,4 +1,11 @@
-{ lib, pkgs, ... }:
+{ config, lib, pkgs, ... }:
+let
+  truenasLauncher = pkgs.writeShellScript "codex-truenas-mcp" ''
+    exec ${lib.getExe pkgs.nodejs} ${../config/truenas-mcp.mjs}
+  '';
+  codex = "${config.home.homeDirectory}/.local/bin/codex";
+  truenasCommand = "${config.home.homeDirectory}/.local/bin/codex-truenas-mcp";
+in
 {
   home = {
     username = "tyler";
@@ -10,24 +17,29 @@
     ];
   };
 
+  home.file.".local/bin/codex-truenas-mcp".source = truenasLauncher;
+  home.activation.registerTrueNasMcp = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    if [[ -x ${lib.escapeShellArg codex} &&
+          -x /usr/local/bin/truenas-mcp &&
+          -r "$HOME/.config/truenas-mcp/credentials.env" ]] &&
+       ! ${lib.escapeShellArg codex} mcp get truenas >/dev/null 2>&1; then
+      run ${lib.escapeShellArg codex} mcp add truenas -- ${lib.escapeShellArg truenasCommand}
+    fi
+  '';
+
   programs.zsh = {
+    envExtra = ''
+      if [[ -r /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh ]]; then
+        source /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
+      fi
+    '';
     shellAliases.np = "_apply_home_manager";
     initContent = ''
       _apply_home_manager() {
         local config_dir="$HOME/Documents/code/np"
         [[ -d "$config_dir" ]] || config_dir="$HOME/Documents/code/home-manager"
         command home-manager --extra-experimental-features 'nix-command flakes' switch \
-          --flake "$config_dir#mac" "$@" || return
-
-        local log_dir="''${XDG_STATE_HOME:-$HOME/.local/state}/home-manager"
-        mkdir -p -- "$log_dir" || return
-
-        # The restart must survive the shell if np was run inside Zellij.
-        command nohup /bin/sh -c '
-          zellij kill-all-sessions --yes
-          unset ZELLIJ ZELLIJ_PANE_ID ZELLIJ_SESSION_NAME
-          exec zellij-new-window
-        ' </dev/null >"$log_dir/zellij-restart.log" 2>&1 &!
+          --flake "$config_dir#mac" "$@"
       }
     '';
   };

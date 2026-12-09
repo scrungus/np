@@ -46,10 +46,7 @@ For Mac use the `mac` output. If the Home Manager executable is unavailable, the
 
 When adopting an unmanaged file, compare it with the repository copy first. A unique `-b <backup-suffix>` on `home-manager switch` preserves colliding files. Avoid broad `force = true` or deleting local skill directories to force activation. Identical existing files were successfully replaced by managed links during the homelab migration.
 
-The user-facing `np` command has platform-specific behavior:
-
-- Homelab: switches its profile without restarting Zellij.
-- Mac: the current wrapper switches its profile, then stops all Zellij sessions and opens a new window. For agent-driven activation, prefer calling `home-manager ... switch` directly unless session restart is part of the requested action. Do not casually invoke the Mac wrapper during active work.
+The user-facing `np` command switches the active profile and keeps Zellij sessions open on Mac and homelab.
 
 Existing shells can retain old aliases after activation. Source a fresh shell configuration or use the explicit command; do not restart user sessions just to refresh an alias.
 

@@ -33,10 +33,9 @@ Kitty is optional and its existing app can read the managed profile. Kitty
 uses the macOS Glass sound on the Mac and the system bell on Linux.
 
 Run `hx` to open Helix with Catppuccin Mocha. After activation, run `np`
-from any directory to apply changes to this Mac profile. On success, `np`
-stops all running Zellij sessions without prompting and opens a fresh Zellij
-window. Save work in those panes first. If an older shell doesn't know
-`np`, open a fresh tab or run `exec zsh -l`.
+from any directory to apply changes to this Mac profile while keeping your
+Zellij sessions open. Open a fresh tab or run `exec zsh -l` to load the latest
+shell configuration.
 
 Neovim reads the existing writable checkout at `~/.config/nvim`. On a new
 machine, clone it once if that directory is empty or absent:
@@ -51,6 +50,28 @@ The Mac profile installs [Try Omarchy](https://tryomarchy.com/) under
 `~/Applications/Home Manager Apps`. Open it and choose **Launch Omarchy**
 to download the guest image and start setup. The guest runs in a virtual
 machine and needs about 15 GB of free space.
+
+### TrueNAS MCP for Codex
+
+With Codex at `~/.local/bin/codex` and the
+[TrueNAS MCP v0.0.6 binary](https://github.com/truenas/truenas-mcp/releases/tag/v0.0.6)
+at `/usr/local/bin/truenas-mcp`, create the local file
+`~/.config/truenas-mcp/credentials.env` with mode `0600`:
+
+```dotenv
+TRUENAS_URL=wss://your-nas/api/current
+TRUENAS_API_KEY=your-key
+# TRUENAS_TLS_CA=/absolute/path/to/nas-ca.pem
+```
+
+Keep this file outside the checkout. The launcher reads it at runtime and
+passes the key to TrueNAS MCP through its environment. Certificate verification
+is enabled by default. For a self-signed certificate, set `TRUENAS_TLS_CA` to
+the local PEM file. The launcher also accepts the existing
+`TRUENAS_INSECURE=true` setting to disable certificate verification.
+
+The Mac profile registers `truenas` during activation when the binaries and
+credentials file are present. An existing Codex entry takes precedence.
 
 ## Homelab
 
