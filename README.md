@@ -149,3 +149,45 @@ zellij list-sessions
 ```
 
 This clears sessions and keeps the Home Manager settings.
+
+## Opt-in Codex sync
+
+Use Git, Python 3.9+ and either macOS launchd or a Linux systemd user session.
+Enrol each OS account independently. A normal Codex login leaves sync disabled.
+Only enrol accounts that trust the skills and instructions published to this
+repository's main branch. Updates to the installer itself require manual review.
+
+For a standalone account with no existing Home Manager profile, run
+`python3 scripts/np-codex enable` from this checkout. This uses the public
+profile only. For private Markdown memory add `--private` during enrolment
+after configuring SSH access to the private state repository for that account.
+For HTTPS, first clone the private repository using that account's Git credential
+helper into `~/.local/share/np-state` with the canonical HTTPS origin.
+On Linux without a running user bus, the timer begins on the next login.
+
+For an existing Home Manager installation first switch to the corresponding
+sync profile to release the managed links. For example on Linux:
+
+```sh
+home-manager --extra-experimental-features 'nix-command flakes' switch --flake .#homelab-sync
+python3 scripts/np-codex enable --private
+```
+
+On macOS substitute `mac-sync`. Open a new shell so the `np` shortcut selects
+the right profile next time. The `c` shortcut requests a background refresh
+if stale. A timer also refreshes every five minutes while the user service
+runs. Start a fresh Codex session to pick up new instructions.
+
+- `~/.local/bin/np-codex status` shows local versions and last successful sync.
+- `np-codex sync` refreshes the cached public skills and global AGENTS.md,
+  plus private notes when enabled. Existing local files take precedence.
+  Offline sessions retain the last downloaded files.
+- Edit public skills in the development checkout and publish reviewed changes
+  to main. Keep machine-specific skills and secrets local. The sync process
+  leaves Codex config.toml, login state, native databases and MCP credentials alone.
+- Review changes in `~/.local/share/np-state/memory/` and run
+  `np-codex save filename.md` to publish one approved note privately.
+  Resolve dirty or divergent checkouts manually. The timer never uploads drafts.
+- `np-codex disable` stops refreshes and removes the managed links. Local
+  caches and notes remain. Run `np` again to restore Home Manager's default
+  profile if applicable.

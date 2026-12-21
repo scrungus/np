@@ -28,6 +28,9 @@ in
     shellAliases.c = "_codex_with_sound";
     initContent = ''
       _codex_with_sound() {
+        if [[ -f "$HOME/.local/share/np-codex/enabled" && -x "$HOME/.local/bin/np-codex" ]]; then
+          "$HOME/.local/bin/np-codex" startup >>"$HOME/.local/share/np-codex/startup.log" 2>&1 &!
+        fi
         local tui_notifications=true
         local -a notification_args
         notification_args=(-c 'tui.notification_condition="unfocused"' -c 'tui.notification_method="bel"')

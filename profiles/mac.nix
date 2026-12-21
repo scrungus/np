@@ -38,8 +38,10 @@ in
       _apply_home_manager() {
         local config_dir="$HOME/code/np"
         [[ -f "$config_dir/flake.nix" ]] || config_dir="$HOME/code/home-manager"
+        local profile=mac
+        [[ ! -f "$HOME/.local/share/np-codex/enabled" ]] || profile=mac-sync
         command home-manager --extra-experimental-features 'nix-command flakes' switch \
-          --flake "$config_dir#mac" "$@"
+          --flake "$config_dir#$profile" "$@"
       }
     '';
   };

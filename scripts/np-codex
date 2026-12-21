@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Opt-in, per-account Codex profile and Markdown memory."""
+import argparse
+import fcntl
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
+
+HOME = Path.home()
+BASE = HOME / ".local/share/np-codex"
+PUBLIC = BASE / "source"
+PRIVATE = HOME / ".local/share/np-state"
+ORIGIN = "https://github.com/scrungus/np.git"
+NOTES = "git@github.com:scrungus/np-state.git"
+HTTPS_NOTES = "https://github.com/scrungus/np-state.git"
+MODE = BASE / "enabled"
+BIN = HOME / ".local/bin/np-codex"
+AGENTS = HOME / ".codex/AGENTS.md"
+SKILLS = HOME / ".agents/skills"
+
+
+def git(repo, *args):
+    return subprocess.check_output(["git", "-C", str(repo), *args], text=True,
+                                   timeout=60).strip()
+
+
+def check(repo, url):
+    if (git(repo, "remote", "get-url", "origin") != url or
+            git(repo, "remote", "get-url", "--push", "origin") != url or
+            git(repo, "branch", "--show-current") != "main"):
+        raise RuntimeError(f"Check origin and branch in {repo}")
+    if git(repo, "status", "--porcelain"):
+        raise RuntimeError(f"Preserving local changes in {repo}. Review before syncing.")
+
+
+def update(repo, url):
+    if not repo.exists():
+        git(BASE, "clone", "--quiet", "--branch", "main", "--single-branch", url, str(repo))
+    check(repo, url)
+    git(repo, "fetch", "--quiet", "origin", "main")
+    git(repo, "merge-base", "--is-ancestor", "HEAD", "origin/main")
+    git(repo, "merge", "--quiet", "--ff-only", "origin/main")
+
+
+def links(remove=False):
+    root = PUBLIC / "agent-config"
+    targets = {AGENTS: root / "AGENTS.md"}
+    for item in (root / "skills").rglob("*"):
+        if item.is_symlink():
+            raise RuntimeError(f"Unsupported skill symlink {item}")
+        if item.is_file():
+            targets[SKILLS / item.relative_to(root / "skills")] = item
+    if len(targets) < 2 or not targets[AGENTS].is_file():
+        raise RuntimeError("Incomplete shared profile")
+    if not remove:
+        for dest, src in targets.items():
+            if dest.is_symlink() and os.readlink(dest) == str(src):
+                continue
+            if dest.is_symlink() or dest.exists():
+                raise RuntimeError(f"Preserving local file {dest}")
+            parent = dest.parent
+            while parent != HOME:
+                if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
+                    raise RuntimeError(f"Unmanaged parent {parent}")
+                parent = parent.parent
+        for dest, src in targets.items():
+            if not dest.is_symlink():
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.symlink_to(src)
+    for dest in [AGENTS, *SKILLS.rglob("*")]:
+        if dest.is_symlink() and (remove or dest not in targets):
+            src = targets[AGENTS] if dest == AGENTS else root / "skills" / dest.relative_to(SKILLS)
+            if os.readlink(dest) == str(src):
+                dest.unlink()
+
+
+def sync(private):
+    failures = []
+    for repo, url in [(PUBLIC, ORIGIN)] + ([(PRIVATE, NOTES)] if private else []):
+        try:
+            update(repo, url)
+            if repo == PUBLIC:
+                links()
+            print(repo.name, git(repo, "rev-parse", "--short", "HEAD"))
+        except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+            failures.append(str(exc))
+    if failures:
+        raise RuntimeError("\n".join(failures))
+    (BASE / "last-success").touch()
+
+
+def save(name):
+    import re
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+\.md", name):
+        raise RuntimeError("Specify one Markdown filename in memory/")
+    path = "memory/" + name
+    file = PRIVATE / path
+    if not file.is_file() or file.is_symlink() or file.parent.is_symlink():
+        raise RuntimeError("Expected a regular memory file")
+    if any(git(PRIVATE, "remote", "get-url", *flag, "origin") != NOTES
+           for flag in [[], ["--push"]]) or git(PRIVATE, "branch", "--show-current") != "main":
+        raise RuntimeError("Check private repo origin and branch")
+    git(PRIVATE, "fetch", "--quiet", "origin", "main")
+    if git(PRIVATE, "rev-parse", "HEAD") != git(PRIVATE, "rev-parse", "origin/main"):
+        raise RuntimeError("Reconcile local and remote memory commits before saving")
+    git(PRIVATE, "add", "--", path)
+    git(PRIVATE, "commit", "--only", "-m", "Update " + name, "--", path)
+    git(PRIVATE, "push", "origin", "HEAD:main")
+
+
+def schedule(enable):
+    if sys.platform == "darwin":
+        import plistlib
+        label = "com.scrungus.np-codex"
+        path = HOME / "Library/LaunchAgents" / (label + ".plist")
+        domain = f"gui/{os.getuid()}"
+        if path.exists():
+            subprocess.run(["launchctl", "bootout", domain, str(path)], check=False)
+        if enable:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(plistlib.dumps(dict(Label=label, StartInterval=300,
+                ProgramArguments=[str(BIN), "sync"], RunAtLoad=True,
+                StandardErrorPath=str(BASE / "errors.log"))))
+            subprocess.run(["launchctl", "bootstrap", domain, str(path)], check=True)
+        else:
+            path.unlink(missing_ok=True)
+    else:
+        folder = HOME / ".config/systemd/user"
+        folder.mkdir(parents=True, exist_ok=True)
+        ctl = ["systemctl", "--user"]
+        if enable:
+            (folder / "np-codex.service").write_text(
+                "[Service]\nType=oneshot\nExecStart=%h/.local/bin/np-codex sync\nTimeoutStartSec=180\n")
+            (folder / "np-codex.timer").write_text(
+                "[Timer]\nOnStartupSec=30\nOnUnitActiveSec=5min\nAccuracySec=5s\n"
+                "[Install]\nWantedBy=timers.target\n")
+            if not Path(f"/run/user/{os.getuid()}/bus").exists() and not os.getenv("DBUS_SESSION_BUS_ADDRESS"):
+                subprocess.run(ctl + ["--no-reload", "enable", "np-codex.timer"], check=True)
+                print("Timer installed for next user login")
+                return
+            subprocess.run(ctl + ["daemon-reload"], check=True)
+            subprocess.run(ctl + ["enable", "--now", "np-codex.timer"], check=True)
+        else:
+            subprocess.run(ctl + ["disable", "--now", "np-codex.timer"], check=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("enable").add_argument("--private", action="store_true")
+    commands.add_parser("save").add_argument("filename")
+    for command in ["sync", "status", "disable", "startup"]:
+        commands.add_parser(command)
+    args = parser.parse_args()
+    global NOTES
+    if (PRIVATE / ".git").is_dir() and git(PRIVATE, "remote", "get-url", "origin") == HTTPS_NOTES:
+        NOTES = HTTPS_NOTES
+    enabled = MODE.exists()
+    private = enabled and MODE.read_text().strip() == "private"
+    if args.action == "status":
+        print("disabled" if not enabled else "enabled with private memory" if private else "public only")
+        if enabled:
+            for repo in [PUBLIC] + ([PRIVATE] if private else []):
+                print(repo, git(repo, "rev-parse", "--short", "HEAD"), git(repo, "status", "-sb"))
+            stamp = BASE / "last-success"
+            print("Last sync", time.ctime(stamp.stat().st_mtime) if stamp.exists() else "pending")
+    elif args.action == "enable":
+        if BIN.exists() and not BIN.samefile(__file__) and BIN.read_bytes() != Path(__file__).read_bytes():
+            raise RuntimeError(f"Review existing {BIN} before installing")
+        sync(args.private)
+        BIN.parent.mkdir(parents=True, exist_ok=True)
+        if not BIN.exists():
+            shutil.copyfile(__file__, BIN)
+            BIN.chmod(0o700)
+        MODE.write_text("private" if args.private else "public")
+        schedule(True)
+    elif not enabled:
+        raise RuntimeError("Sync disabled")
+    elif args.action == "disable":
+        schedule(False)
+        MODE.unlink()
+        links(remove=True)
+    elif args.action == "save":
+        if not private:
+            raise RuntimeError("Private memory disabled")
+        save(args.filename)
+    else:
+        stamp = BASE / "last-success"
+        if args.action == "startup" and stamp.exists() and time.time() - stamp.stat().st_mtime < 300:
+            return
+        sync(private)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    os.environ.update(GIT_TERMINAL_PROMPT="0", GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=10")
+    BASE.mkdir(parents=True, exist_ok=True)
+    with (BASE / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            main()
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            sys.exit(str(error))

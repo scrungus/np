@@ -26,7 +26,16 @@
       editor = ./modules/editor.nix;
     };
 
-    homeConfigurations = {
+    homeConfigurations = let
+      withSync = profile: profile.extendModules {
+        modules = [ {
+          home.file.".codex/AGENTS.md".enable = false;
+          home.file.".agents/skills".enable = false;
+        } ];
+      };
+    in rec {
+      mac-sync = withSync mac;
+      homelab-sync = withSync homelab;
       mac = mkHome "aarch64-darwin" ./profiles/mac.nix;
       homelab = mkHome "x86_64-linux" ./profiles/homelab.nix;
     };
