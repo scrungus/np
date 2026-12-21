@@ -6,6 +6,7 @@ let
     mkdir -p "$out"
     cp ${../telegram/bridge.py} "$out/bridge.py"
     cp ${../telegram/codex.py} "$out/codex.py"
+    cp ${../telegram/uploads.py} "$out/uploads.py"
     cp ${../telegram/state.py} "$out/state.py"
   '';
   python = "${pkgs.python3}/bin/python3";

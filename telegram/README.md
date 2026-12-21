@@ -45,7 +45,16 @@ valid for two minutes. Unsupported requests fail closed.
 
 ## Use
 
-Send text to start or steer. Use /help, /new, /sessions, /resume NUMBER,
+Send text, photos or files to start or steer. Put the request in the caption.
+Each attachment is processed separately. The bridge downloads up to 20 MiB
+per file after checking the private sender. JPEG, PNG and WebP use native
+Codex image input. Other files are available to local tools for that turn.
+Format support depends on installed tools. Resend files to reopen them on
+later turns. Temporary copies under the private uploads directory are
+removed at completion, interruption or service restart. Telegram and native
+Codex history can retain content. Avoid sending secrets.
+
+Use /help, /new, /sessions, /resume NUMBER,
 /status, /stop, /tasks, /background TEXT or /cancel ID. The bridge sends
 plain text with bold and code formatting. Background investigations have a
 read-only workspace and a separate thread. One investigation can run beside

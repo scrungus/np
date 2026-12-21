@@ -44,6 +44,74 @@ class TestBridge(unittest.IsolatedAsyncioTestCase):
     def count(self):
         return self.app.sql("SELECT count(*) FROM outbox").fetchone()[0]
 
+    async def test_attachments(self):
+        import uploads
+
+        uploads.prepare()
+        m = self.message["message"]
+        del m["text"]
+        m["photo"] = [
+            {"file_id": "small", "width": 1, "height": 1},
+            {"file_id": "large", "width": 150, "height": 300},
+        ]
+        m["caption"] = "/stop"
+        self.tg.api.return_value = {"file_path": "photos/file_12.jpg"}
+        self.tg.token = "placeholder"
+        with patch("uploads.download", return_value=b"\xff\xd8\xffphoto"):
+            m["from"]["id"] = 12
+            await self.app.update(self.message)
+            self.tg.api.assert_not_called()
+            m["from"]["id"] = 11
+            await self.app.update(self.message)
+            await self.app.update(self.message)
+        self.tg.api.assert_awaited_once_with("getFile", file_id="large")
+        path, image = self.app.server.turn.await_args.kwargs["attachment"]
+        self.assertTrue(image)
+        self.assertEqual(self.app.server.turn.await_args.args[1], "/stop")
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        del m["photo"], m["caption"]
+        m["document"] = {"file_id": "doc", "file_name": "../../evil.txt"}
+        with patch("uploads.download", return_value=b"test"):
+            await self.app.update({"update_id": 2, "message": m})
+        call = self.app.server.turn.await_args
+        self.assertEqual(call.args[2], "turn")
+        doc, image = call.kwargs["attachment"]
+        self.assertFalse(image)
+        self.assertEqual(doc.parent, s.BASE / "uploads")
+        self.assertEqual(doc.read_bytes(), b"test")
+        self.app.event(
+            {
+                "method": "turn/completed",
+                "params": {"threadId": "tid", "turn": {"status": "interrupted"}},
+            }
+        )
+        self.assertFalse(path.exists() or doc.exists())
+
+    async def test_download_failures(self):
+        import uploads
+
+        m = self.message["message"]
+        m["document"] = {"file_id": "abc", "file_size": uploads.LIMIT + 1}
+        await self.app.update(self.message)
+        self.tg.api.assert_not_called()
+        m["document"]["file_size"] = 12
+        self.tg.api.side_effect = TimeoutError()
+        await self.app.update({"update_id": 2, "message": m})
+        self.assertEqual(self.count(), 2)
+        self.app.server.turn.assert_not_called()
+
+    def test_download_bounds(self):
+        import uploads
+
+        with patch("urllib.request.urlopen") as urlopen:
+            response = urlopen.return_value.__enter__.return_value
+            response.read.return_value = b"file"
+            self.assertEqual(uploads.download("placeholder", "documents/file_4.csv"), b"file")
+            response.read.assert_called_once_with(uploads.LIMIT + 1)
+            with self.assertRaises(ValueError):
+                uploads.download("placeholder", "../bad")
+            urlopen.assert_called_once()
+
     async def test_owner_and_dedupe(self):
         msg = self.message["message"]
         for user, chat, kind in [(12, 11, "private"), (11, 12, "private"), (11, 11, "group")]:

@@ -8,12 +8,13 @@ import secrets
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import codex
 import state as s
+import uploads
 
-HELP = """I'm your homelab Codex assistant. Send text to chat or steer ongoing work.
+HELP = """I'm your homelab Codex assistant. Send text, a photo, or a file up to 20 MB. Include your request in the caption. Temporary files expire when the turn ends.
 /new fresh conversation
 /sessions list conversations
 /resume NUMBER switch
@@ -90,6 +91,7 @@ class Run:
     final: str = ""
     progress: float = 0
     cancelled: bool = False
+    attachments: list = field(default_factory=list)
 
 
 class Bridge:
@@ -241,6 +243,8 @@ class Bridge:
         if method != "turn/completed":
             return
         self.runs.pop(tid)
+        for path in run.attachments:
+            path.unlink(missing_ok=True)
         for key, entry in list(self.buttons.items()):
             if entry[2] == tid:
                 self.buttons.pop(key)
@@ -266,13 +270,15 @@ class Bridge:
         elif not (run.kind == "heartbeat" and run.final.strip() == "HEARTBEAT_OK"):
             self.say(prefix + (run.final or "Completed without a text response."))
 
-    async def launch(self, tid, text, kind, job=""):
+    async def launch(self, tid, text, kind, job="", attachment=None):
         run = Run(kind, job, progress=time.time() - 20)
         self.runs[tid] = run
+        if attachment:
+            run.attachments.append(attachment[0])
         if kind == "chat":
             self.set("foreground", tid)
         try:
-            result = await self.server.turn(tid, text)
+            result = await self.server.turn(tid, text, attachment=attachment)
             run.turn = result["turn"]["id"]
         except RuntimeError:
             self.runs.pop(tid, None)
@@ -300,9 +306,9 @@ class Bridge:
         ).rowcount
         return "Cancelled " + key if n else "No such outstanding job."
 
-    async def message(self, text):
+    async def message(self, text, attachment=None):
         self.idle = time.time()
-        cmd, _, arg = text.partition(" ")
+        cmd, _, arg = text.partition(" ") if not attachment else ("", "", "")
         tid = self.get("active")
         if cmd in ("/start", "/help"):
             return self.say(HELP)
@@ -361,7 +367,12 @@ class Bridge:
             return self.say(HELP)
         if tid in self.runs:
             try:
-                await self.server.turn(tid, text, self.runs[tid].turn)
+                run = self.runs[tid]
+                if attachment:
+                    run.attachments.append(attachment[0])
+                    await self.server.turn(tid, text, run.turn, attachment=attachment)
+                else:
+                    await self.server.turn(tid, text, run.turn)
                 return
             except RuntimeError:
                 if tid in self.runs:
@@ -372,7 +383,7 @@ class Bridge:
             self.set("active", tid)
         elif tid not in self.server.loaded:
             await self.server.thread(tid)
-        await self.launch(tid, text, "chat")
+        await self.launch(tid, text, "chat", attachment=attachment)
 
     async def update(self, update):
         cb = update.get("callback_query")
@@ -402,6 +413,29 @@ class Bridge:
             self.say(
                 "Forwarded content needs an instruction. Please describe the task in your own words."
             )
+        elif selected := uploads.select(m):
+            self.idle = time.time()
+            try:
+                attachment = await uploads.receive(self.tg, *selected)
+            except uploads.ERRORS as error:
+                print("attachment unavailable", type(error).__name__)
+                self.say(
+                    "I couldn't download that attachment. Please resend it as a photo or file up to 20 MB."
+                )
+                return
+            path, image = attachment
+            caption = (m.get("caption") or "").strip()
+            text = caption or (
+                "Describe this image."
+                if image
+                else "Identify this file and ask what I want to do with it."
+            )
+            try:
+                async with self.lock:
+                    await self.message(text, attachment)
+            finally:
+                if not any(path in run.attachments for run in self.runs.values()):
+                    path.unlink(missing_ok=True)
         elif m.get("text", "").strip():
             async with self.lock:
                 await self.message(m["text"].strip())
@@ -573,6 +607,7 @@ def prepare():
     for d in (s.INBOX, s.BASE / "worker", s.BASE / "codex/skills"):
         d.mkdir(exist_ok=True, parents=True)
     s.BASE.chmod(0o700)
+    uploads.prepare()
     for name in ("AGENTS.md", "config.toml", "rules"):
         link = s.BASE / "codex" / name
         if not link.is_symlink():
