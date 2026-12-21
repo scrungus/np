@@ -1,0 +1,131 @@
+import datetime
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock, Mock, patch
+
+import bridge as b
+import state as s
+
+
+class TestBridge(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        env = patch.multiple(
+            s,
+            DB=root / "state.db",
+            BASE=root,
+            INBOX=root / "work/inbox",
+            PROFILE=root / "profile",
+            HOME=root,
+            REPO=root / "state",
+        )
+        env.start()
+        self.addCleanup(env.stop)
+        s.INBOX.mkdir(parents=True)
+        s.PROFILE.mkdir()
+        (s.PROFILE / "HEARTBEAT.md").write_text("Heartbeat")
+        self.tg = Mock(uid=11, send=AsyncMock(), api=AsyncMock())
+        self.app = b.Bridge(self.tg)
+        self.addCleanup(self.app.db.close)
+        self.app.server = Mock(
+            call=AsyncMock(),
+            thread=AsyncMock(return_value=("tid", {})),
+            turn=AsyncMock(return_value={"turn": {"id": "turn"}}),
+        )
+        self.message = {
+            "update_id": 1,
+            "message": {"chat": {"id": 11, "type": "private"}, "from": {"id": 11}, "text": "hello"},
+        }
+
+    def count(self):
+        return self.app.sql("SELECT count(*) FROM outbox").fetchone()[0]
+
+    async def test_owner_and_dedupe(self):
+        msg = self.message["message"]
+        for user, chat, kind in [(12, 11, "private"), (11, 12, "private"), (11, 11, "group")]:
+            msg.update({"from": {"id": user}, "chat": {"id": chat, "type": kind}})
+            await self.app.update(self.message)
+        self.app.server.turn.assert_not_called()
+        msg["chat"]["type"] = "private"
+        await self.app.update(self.message)
+        await self.app.update(self.message)
+        self.app.server.turn.assert_awaited_once()
+        await self.app.message("more")
+        self.app.server.turn.assert_awaited_with("tid", "more", "turn")
+        await self.app.message("/stop")
+        self.app.server.call.assert_awaited_with("turn/interrupt", threadId="tid", turnId="turn")
+        other = b.Bridge(self.tg)
+        self.addCleanup(other.db.close)
+        await other.update(self.message)
+        self.assertEqual(other.get("active"), "tid")
+        self.assertEqual(self.count(), 1)
+
+    async def test_heartbeat(self):
+        self.app.beat = 1
+        await self.app.tick()
+        self.app.server.turn.assert_not_called()
+        self.app.idle = 0
+        await self.app.tick()
+        self.app.runs["tid"].final = "HEARTBEAT_OK"
+        self.app.event(
+            {
+                "method": "turn/completed",
+                "params": {"threadId": "tid", "turn": {"status": "completed"}},
+            }
+        )
+        self.assertEqual(self.count(), 0)
+
+    async def test_approval(self):
+        a = self.app
+        a.runs["tid"] = b.Run("chat", turn="t")
+        for key, expiry, decision in (("a", time.time() + 90, "accept"), ("b", 0, "decline")):
+            a.buttons[key] = (7, expiry, "tid", "t")
+            a.decision(key, True)
+            a.server.send.assert_called_with(id=7, result={"decision": decision})
+            self.assertFalse(a.decision(key, True))
+
+    async def test_jobs(self):
+        s.request(["schedule", "--in", "30m", "one"])
+        s.request(["schedule", "--at", "07:00", "--daily", "two"])
+        s.request(["notify", "ok"])
+        await self.app.tick()
+        self.assertEqual(self.count(), 1)
+        key = self.app.sql("SELECT id FROM jobs WHERE body='one'").fetchone()[0]
+        await self.app.cancel(key)
+        self.assertNotIn("one", s.describe(self.app.db))
+        self.assertIn("two", s.describe(self.app.db))
+        self.app.sql("UPDATE jobs SET due=1 WHERE daily IS NOT NULL")
+        await self.app.tick()
+        other = b.Bridge(self.tg)
+        self.addCleanup(other.db.close)
+        self.assertGreater(
+            other.sql("SELECT due FROM jobs WHERE daily IS NOT NULL").fetchone()[0], time.time()
+        )
+
+    def test_dst(self):
+        for date, want in [("2026-03-29", "02:30 BST"), ("2026-10-25", "01:30 BST")]:
+            now = datetime.datetime.fromisoformat(date).replace(tzinfo=s.LONDON).timestamp()
+            due = s.next_clock("01:30", now)
+            self.assertEqual(
+                datetime.datetime.fromtimestamp(due, s.LONDON).strftime("%H:%M %Z"), want
+            )
+            self.assertGreater(s.next_clock("01:30", due) - due, 80000)
+
+    def test_render(self):
+        self.app.say("🌱" * 5000)
+        self.assertEqual(self.count(), 3)
+        self.assertEqual(b.render("<x> **yes**"), "&lt;x&gt; <b>yes</b>")
+
+    def test_fail_closed(self):
+        with self.assertRaises(FileNotFoundError):
+            b.credentials()
+        with self.assertRaises(SystemExit):
+            s.request(["remember", "token=example"])
+
+
+if __name__ == "__main__":
+    unittest.main()

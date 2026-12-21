@@ -36,6 +36,7 @@
     in rec {
       mac-sync = withSync mac;
       homelab-sync = withSync homelab;
+      homelab-telegram = homelab-sync.extendModules { modules = [ ./profiles/telegram.nix ]; };
       mac = mkHome "aarch64-darwin" ./profiles/mac.nix;
       homelab = mkHome "x86_64-linux" ./profiles/homelab.nix;
     };
