@@ -111,6 +111,17 @@ def save(name):
     git(PRIVATE, "push", "origin", "HEAD:main")
 
 
+def offline_timer(folder, enable):
+    timer = folder / "np-codex.timer"
+    link = folder / "timers.target.wants" / timer.name
+    if link.is_symlink() and link.resolve() == timer.resolve():
+        if not enable:
+            link.unlink()
+    elif enable:
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(timer)
+
+
 def schedule(enable):
     if sys.platform == "darwin":
         import plistlib
@@ -131,18 +142,21 @@ def schedule(enable):
         folder = HOME / ".config/systemd/user"
         folder.mkdir(parents=True, exist_ok=True)
         ctl = ["systemctl", "--user"]
+        offline = not Path(f"/run/user/{os.getuid()}/bus").exists() and not os.getenv("DBUS_SESSION_BUS_ADDRESS")
         if enable:
             (folder / "np-codex.service").write_text(
                 "[Service]\nType=oneshot\nExecStart=%h/.local/bin/np-codex sync\nTimeoutStartSec=180\n")
             (folder / "np-codex.timer").write_text(
                 "[Timer]\nOnStartupSec=30\nOnUnitActiveSec=5min\nAccuracySec=5s\n"
                 "[Install]\nWantedBy=timers.target\n")
-            if not Path(f"/run/user/{os.getuid()}/bus").exists() and not os.getenv("DBUS_SESSION_BUS_ADDRESS"):
-                subprocess.run(ctl + ["--no-reload", "enable", "np-codex.timer"], check=True)
+            if offline:
+                offline_timer(folder, True)
                 print("Timer installed for next user login")
                 return
             subprocess.run(ctl + ["daemon-reload"], check=True)
             subprocess.run(ctl + ["enable", "--now", "np-codex.timer"], check=True)
+        elif offline:
+            offline_timer(folder, False)
         else:
             subprocess.run(ctl + ["disable", "--now", "np-codex.timer"], check=True)
 

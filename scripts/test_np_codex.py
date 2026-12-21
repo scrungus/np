@@ -20,6 +20,19 @@ class SyncTest(unittest.TestCase):
         self.skill = self.sync["SKILLS"] / "demo/SKILL.md"
         self.links = self.sync["links"]
 
+    def test_offline_timer(self):
+        folder = self.root / "systemd/user"
+        folder.mkdir(parents=True)
+        timer = folder / "np-codex.timer"
+        timer.touch()
+        link = folder / "timers.target.wants/np-codex.timer"
+        schedule = self.sync["offline_timer"]
+        schedule(folder, True)
+        schedule(folder, True)
+        self.assertTrue(link.samefile(timer))
+        schedule(folder, False)
+        self.assertFalse(link.is_symlink())
+
     def test_collision(self):
         self.skill.parent.mkdir(parents=True)
         self.skill.write_text("local")
