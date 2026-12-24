@@ -4,6 +4,9 @@ let
   root = "${home}/.local/share/telegram-codex";
   source = pkgs.runCommand "telegram-codex" {} ''
     mkdir -p "$out"
+    cp ${../telegram/receipts.py} "$out/receipts.py"
+    cp ${../telegram/night.py} "$out/night.py"
+    cp ${../telegram/mobile.py} "$out/mobile.py"
     cp ${../telegram/bridge.py} "$out/bridge.py"
     cp ${../telegram/codex.py} "$out/codex.py"
     cp ${../telegram/uploads.py} "$out/uploads.py"
@@ -31,7 +34,7 @@ in {
     };
     Service = {
       ExecStart = "${python} -u ${source}/bridge.py";
-      Environment = [ "PATH=${path}" "TZ=Europe/London" "HEARTBEAT_SECONDS=3600" "GIT_TERMINAL_PROMPT=0" ];
+      Environment = [ "PATH=${path}" "TZ=Europe/London" "HEARTBEAT_SECONDS=3600" "NIGHT_CONTINUE=1" "GIT_TERMINAL_PROMPT=0" ];
       EnvironmentFile = "-%h/.config/telegram-codex/settings";
       WorkingDirectory = home;
       UMask = "0077";

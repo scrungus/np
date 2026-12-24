@@ -54,6 +54,9 @@ later turns. Temporary copies under the private uploads directory are
 removed at completion, interruption or service restart. Telegram and native
 Codex history can retain content. Avoid sending secrets.
 
+/status shows the model, reasoning effort, latest context usage and account
+limits with London reset times. /tasks shows activity and outstanding jobs.
+
 Use /help, /new, /sessions, /resume NUMBER,
 /status, /stop, /tasks, /background TEXT or /cancel ID. The bridge sends
 plain text with bold and code formatting. Background investigations have a
@@ -117,3 +120,155 @@ the upgrade. Roll back with the previous generation's activate script from
 `home-manager generations`. Switch to homelab-sync to remove the service.
 Shared skill and instruction changes arrive via np-codex.timer independently
 of application upgrades. Start a new conversation to reload instructions.
+
+## Calendar jobs
+
+In a private chat, send `/schedule Sun 09:00 | Review documentation`, or
+ask the assistant in plain language. Use `/tasks` for the next run and ID
+of each outstanding job, then `/cancel ID` to remove a schedule. Long prompts
+are abbreviated in chat. Use `/task ID` to read the full instructions or
+`/label ID TITLE` to set a short display name without changing the prompt.
+The host CLI prints the full text.
+
+```sh
+a="$HOME/.local/share/telegram-codex/bin/assistant"
+"$a" schedule --calendar 'Mon..Fri 08:30' 'Prepare a weekday briefing'
+"$a" schedule --calendar '*-*-01 10:00' 'Review the previous month'
+"$a" schedule --calendar 'Sun 09:00 Europe/London' 'Review documentation'
+"$a" tasks
+```
+
+Use systemd OnCalendar syntax at whole-second resolution. The default zone
+is Europe/London. Use an explicit date for a one-off. Check the expression
+with `TZ=Europe/London systemd-analyze calendar 'Sun 09:00'`. Calendar jobs
+follow systemd DST rules. The older --daily option retains its own handling.
+A recurrence advances after a turn finishes and skips intervening occurrences.
+The queue catches up once after downtime. CLI submissions appear after ingestion.
+
+The bridge owns one transient systemd user timer, telegram-codex-alarm.timer,
+for the earliest scheduled job. It runs a fixed touch command. Job text stays
+in the private queue and task notes. SQLite survives restarts and the bridge
+rearms the timer. The queue falls back to its clock if the alarm is missed.
+An empty queue needs no timer. Use /tasks for bot jobs, not unrelated user
+timers or the internal idle heartbeat. Calendar jobs require Linux systemd
+with systemd-analyze on the service host.
+
+### Telegram formatting
+
+Replies, notifications and scheduled reports share the layout in `mobile.py`.
+Use short headings, bullets and descriptive HTTP(S) links. Pipe tables with outer
+pipes become stacked fields. Fence commands and logs with triple backticks to
+preserve their spacing and punctuation across message breaks. Approval prompts
+keep command details literal and retain the original buttons.
+
+## Night shift and reply context
+
+All times follow Europe/London, including clock changes. A single 21:55
+notice gives five minutes to queue work before Telegram falls silent at
+22:00. Use `/night TASK` or `assistant night "TASK"` for a short, non-sensitive
+assignment. As with other jobs, outstanding descriptions can reach private
+Git. Inspect or cancel through /tasks, /task ID and /cancel ID. Requests made
+during the shift are eligible immediately. Missed starts require owner review. Started work can continue after 07:00 and is listed as in progress.
+
+The normal scheduler, idle heartbeat, message polling and safety boundaries
+stay active. Codex works independently on authorised tasks. Interactive
+approval requests are declined and flagged for review. No typing, callback,
+progress or notification messages are sent during quiet hours. A request
+already in flight at 22:00 can still arrive. Telegram delivery uses the
+existing retrying outbox. A morning briefing with ambiguous delivery is held for /brief.
+
+The bridge builds one local briefing at 07:00 even on a quiet night. It
+groups questions, work in progress, results, discoveries and decisions.
+Long reports are condensed. Use /brief during the day for full notes.
+Only local report material is kept in night_notes, with a seven-day
+retention window. A missed morning is handled on reconnect. The hourly
+heartbeat reads saved commitments in a fresh thread. It does not replay
+the current conversation.
+
+Text and attachment replies include the parent message and selected quote
+as untrusted references. Slash commands keep their normal syntax. When
+Telegram delivers a private owner reaction it is included with the next
+conversation message. Reactions cannot approve actions or launch work.
+The bridge keeps at most 100 short outgoing excerpts and eight pending
+reaction references in RAM. Telegram may withhold reactions in private
+chats. Reply with an emoji for reliable delivery.
+
+### Verifying overnight work
+
+A normal `/night TASK` requests one bounded turn. Include the handoff, scope,
+repositories, allowed effects and acceptance criteria in the original text.
+For independent steps use `/night SCOPE :: STEP ONE :: STEP TWO` (up to 16).
+The text before the first delimiter sets shared instructions. The steps are
+the complete acceptance criteria. Use a single task for dependent work.
+
+Example: `/night Offline only, no rollout :: Review build fixtures :: Review docs`.
+A model report is a claim. The following local checks and the service receipts below can close criteria automatically.
+
+* `file relative/path = expected text` matches a small regular file under the
+  bot's work directory with optional final newline.
+* `commit checkout = FULL_SHA` checks the local Git HEAD of a direct child
+  checkout under work. Neither check implies publication, CI or live health.
+
+For effects without a matching service receipt, verify the target and revision independently.
+Use `/task ID` to see the numbered criteria, reports and evidence.
+Use `/confirmstep ID STEP EVIDENCE` to attest a verified outcome with a short
+non-sensitive reference. Use `/retrytask ID STEP` only after reconciling any
+previous effects and explicitly authorizing that step again. This opens one
+fresh budget window. `/cancel ID` prevents any further continuation. Old done
+entries remain historical. Interrupted writes never replay on restart.
+
+The Home Manager service enables independent steps with NIGHT_CONTINUE=1.
+Set NIGHT_CONTINUE=0 in the private settings file and restart the idle service
+to revert to one turn. Outstanding continuations pause for owner review.
+NIGHT_ATTEMPTS (6), NIGHT_SECONDS (7200 active seconds), NIGHT_TOKENS (250000
+reported tokens), NIGHT_STALLS (2 consecutive turns without independent progress)
+are per-job defaults. Token usage is a soft limit checked on app-server updates,
+not a billing guarantee. Unknown usage stops continuation. Night work is
+serialized. A new turn cannot start after 07:00 London time.
+
+The additive SQLite tables shifts, criteria, attempts, checkpoints and evidence
+remain local. Back up with SQLite backup while idle. Prefer the switch for
+rollback. Before activating an older generation, stop the idle service and
+review all pending night work, especially owner retries. Older code cannot
+interpret these states. Keep the live DB and avoid restoring a stale queue.
+
+### Read-only service checks
+
+Use `/night verify: release accounts FULL_SHA` for a verification-only job.
+Replace FULL_SHA with the full lowercase Git revision. This never launches
+a model turn. A scope may contain several checks separated by ` :: `.
+Prefix the request with `until 03:30 ` before the scope to set an earlier
+London cutoff, e.g. `/night until 03:30 Offline only :: Review tests`.
+Use `/night TASK => RULE` to attach a specific check to a separately
+authorized action. TASK must specify the complete authority and limits.
+Only the RULE is graded. Include a separate step for every additional
+requirement. A rule does not confer permission to deploy, invite or migrate.
+
+Supported rules use fixed targets. Inputs from model reports cannot change them.
+
+* `push homelab SHA` or `push arc SHA` checks the exact current main tip.
+* `ci homelab SHA` and `ci arc SHA` check the latest matching main workflow
+  run for deploy.yaml and documentation.yml respectively. ARC documentation
+  CI is not proof of application tests.
+* `live accounts SHA` or `live arc-controller SHA` checks the GitOps config
+  revision, Argo source, destination, recent reconciliation, sync, health,
+  deployment generation, updated and available replicas and HTTP readiness
+  probe configuration. These are cluster observations. They do not prove a
+  successful user login or external ingress.
+* `release accounts SHA` and `release arc-controller SHA` combine homelab
+  publication, deployment workflow and live checks on the same config SHA.
+* `migration identity migrate-NAME JOB_UUID` or the same rule for
+  arc-controller requires that exact Kubernetes Job UID and Complete=True.
+  Schema correctness requires a separate check.
+* `invitation OPERATION_UUID` requires an issued operation and target UUID
+  from an optional owner-only, consistent SQLite backup at
+  `~/.config/telegram-codex/accounts-history.db`. Never copy credentials or
+  enrollment links there. The bridge does not open the worker volume or
+  create that snapshot. Without it, review Activity and confirm manually.
+  Issuance alone cannot establish enrollment or current access.
+
+Checks run outside the bridge event loop. A transient read can retry after
+30 and 60 seconds. Crash recovery resumes verification only. For a step with a
+service rule, `/retrytask` after an attempt rechecks evidence only. A new write
+requires a new explicit task after reconciling the earlier attempt. To stop
+a check use `/cancel ID`. An in-flight read cannot reverse cancellation.

@@ -19,7 +19,7 @@ PROFILE = REPO / "profiles/telegram"
 ORIGIN = "git@github.com:scrungus/np-state.git"
 DB = BASE / "state.db"
 INBOX = BASE / "work/inbox"
-ACTIVE = "('queued','running','interrupted')"
+ACTIVE = "('queued','running','interrupted','checking','resumable','blocked','failed')"
 
 
 def database():
@@ -31,6 +31,10 @@ def database():
     CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, kind TEXT, body TEXT, due INTEGER,
       daily TEXT, status TEXT DEFAULT 'queued', thread TEXT, tries INTEGER DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS night_notes(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, morning INTEGER NOT NULL,
+        category TEXT NOT NULL, body TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS by_morning ON night_notes(morning,id);
     CREATE TABLE IF NOT EXISTS updates(id INTEGER PRIMARY KEY, received INTEGER);
     CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY, body TEXT, tries INTEGER DEFAULT 0);
     """)
@@ -47,18 +51,89 @@ def next_clock(clock, now):
             return int(stamp)
 
 
-def describe(db):
-    rows = db.execute(
-        f"SELECT * FROM jobs WHERE status IN {ACTIVE} AND kind IN ('schedule','background') ORDER BY due"
+def quiet(now=None):
+    hour = dt.datetime.fromtimestamp(time.time() if now is None else now, LONDON).hour
+    return hour >= 22 or hour < 7
+
+
+def night_due(now):
+    return int(now) if quiet(now) else next_clock("22:00", now)
+
+
+# A clock in the existing recurrence column is a legacy daily job.
+# Tag general expressions so the two retain their distinct DST semantics.
+CALENDAR = "calendar:"
+ALARM = "telegram-codex-alarm"
+
+
+def calendar_due(expression, now):
+    """Ask the same systemd parser that handles OnCalendar for the next instant."""
+    if not isinstance(expression, str) or not 1 <= len(expression) <= 160 or not expression.isprintable():
+        raise ValueError("Expected a single calendar expression")
+    result = subprocess.run(
+        ["/usr/bin/systemd-analyze", "calendar", f"--base-time=@{int(now)}", "--", expression],
+        env=dict(os.environ, TZ="Europe/London", LC_ALL="C", SYSTEMD_COLORS="0"),
+        capture_output=True, text=True, timeout=5,
     )
+    if result.returncode:
+        raise ValueError("Invalid systemd calendar expression")
+    if re.search(r"Next elapse:\s+never", result.stdout):
+        return None
+    # London output includes a separate UTC line. Never parse local DST abbreviations.
+    stamp = re.search(r"(?:\(in UTC\)|Next elapse):\s+\w+ ([0-9-]+ [0-9:]+)(?:\.(\d+))? UTC", result.stdout)
+    if not stamp:
+        raise ValueError("Cannot read the systemd calendar result")
+    instant = dt.datetime.fromisoformat(stamp[1]).replace(tzinfo=dt.timezone.utc)
+    return int(instant.timestamp()) + int(bool(stamp[2] and int(stamp[2])))
+
+
+def new_calendar(expression, now):
+    due = calendar_due(expression, now)
+    if due is None or due <= now:
+        raise ValueError("Calendar has no future occurrence")
+    return due
+
+
+def set_alarm(due):
+    """One transient user timer for the whole queue. No prompt enters a unit."""
+    stop = subprocess.run(
+        ["/usr/bin/systemctl", "--user", "stop", ALARM + ".timer"],
+        capture_output=True, timeout=8,
+    )
+    if stop.returncode not in (0, 5):  # 5 means no prior timer
+        raise RuntimeError("Could not stop previous alarm")
+    if due is not None and due > time.time():
+        subprocess.run(
+            ["/usr/bin/systemd-run", "--user", "--quiet", "--collect", "--unit=" + ALARM,
+             f"--on-calendar=@{int(due)}", "--timer-property=AccuracySec=1s",
+             "--", "/usr/bin/touch", str(BASE / "alarm")],
+            check=True, timeout=8,
+        )
+
+
+def recurrence(rule):
+    if not rule:
+        return ""
+    if rule.startswith(CALENDAR):
+        return " · " + rule.removeprefix(CALENDAR)
+    return " · daily " + rule
+
+
+def outstanding(db):
+    return db.execute(
+        f"SELECT * FROM jobs WHERE status IN {ACTIVE} AND kind IN ('schedule','background','night') ORDER BY due"
+    )
+
+
+def describe(db):
     return (
         "\n".join(
             f"- {r['id']} {r['status']} {r['kind']} "
             f"{dt.datetime.fromtimestamp(r['due'], LONDON):%Y-%m-%d %H:%M %Z}"
-            + (f" daily {r['daily']}" if r["daily"] else "")
-            + " "
+            + recurrence(r["daily"])
+            + "\n  "
             + r["body"]
-            for r in rows
+            for r in outstanding(db)
         )
         or "None."
     )
@@ -67,12 +142,14 @@ def describe(db):
 def request(argv):
     parser = argparse.ArgumentParser(prog="assistant")
     parser.add_argument(
-        "kind", choices="schedule background notify wake tasks cancel remember journal".split()
+        "kind",
+        choices="schedule night background notify wake tasks cancel remember journal".split(),
     )
     parser.add_argument("body", nargs="?")
     when = parser.add_mutually_exclusive_group()
     when.add_argument("--in", dest="delay")
     when.add_argument("--at")
+    when.add_argument("--calendar", help="systemd OnCalendar expression (London by default)")
     parser.add_argument("--daily", action="store_true")
     a = parser.parse_intermixed_args(argv)
     now = due = int(time.time())
@@ -84,19 +161,27 @@ def request(argv):
     if not a.body or len(a.body) > 2000:
         parser.error("supply 1–2000 characters")
     if a.kind == "schedule":
-        if a.at and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", a.at):
+        if a.calendar is not None and not a.daily:
+            try:
+                due = new_calendar(a.calendar, now)
+            except (ValueError, OSError, subprocess.SubprocessError) as error:
+                parser.error(str(error))
+        elif a.at and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", a.at):
             due = next_clock(a.at, now)
         elif not a.daily and a.delay and re.fullmatch(r"[1-9]\d{0,5}[smhd]", a.delay):
             due += int(a.delay[:-1]) * {"s": 1, "m": 60, "h": 3600, "d": 86400}[a.delay[-1]]
         else:
-            parser.error("use --in 30m or --at 07:00 [--daily]")
-    elif a.delay or a.at or a.daily:
+            parser.error("use --in 30m or --at 07:00 [--daily] or --calendar 'Sun 09:00'")
+    elif a.delay or a.at or a.daily or a.calendar is not None:
         parser.error("timing is for schedule only")
-    if a.kind in ("remember", "journal", "schedule", "background") and sensitive(a.body):
+    if a.kind in ("remember", "journal", "schedule", "background", "night") and sensitive(a.body):
         parser.error("omit sensitive or multiline data")
+    if a.kind == "night":
+        due = night_due(now)
     key = secrets.token_hex(6)
     tmp = INBOX / (key + ".tmp")
-    tmp.write_text(json.dumps([a.kind, a.body, due, a.at if a.daily else None]))
+    rule = CALENDAR + a.calendar if a.calendar else (a.at if a.daily else None)
+    tmp.write_text(json.dumps([a.kind, a.body, due, rule]))
     tmp.rename(tmp.with_suffix(".json"))
     print("Queued", key)
 
