@@ -45,6 +45,17 @@ def main(action):
         raise SystemExit("Use pull, publish or deploy.")
     if git("branch", "--show-current").decode().strip() != branch:
         raise SystemExit("Unexpected branch.")
+    # Main may have advanced while the assistant was editing. Preserve its
+    # working tree and stop before publication if Git left conflicts.
+    if git("ls-files", "-u"):
+        raise SystemExit("Resolve local conflicts before publishing.")
+    if action == "deploy" and git("status", "--porcelain"):
+        raise SystemExit("Deploy requires a clean checkout.")
+    git("pull", "--ff-only", "--autostash", URL, branch)
+    if git("ls-files", "-u"):
+        raise SystemExit(
+            "Incoming ARC changes conflict with local edits. Review the files and Git stash."
+        )
     parent = git("rev-parse", "HEAD").decode().strip()
     files = {}
     for name in (
