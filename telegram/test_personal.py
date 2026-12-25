@@ -6,6 +6,19 @@ import personal
 import state
 
 
+class BrowserSkill(unittest.TestCase):
+    def test_install_preserves_local_skill(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            personal.install_browser_skill(base)
+            dest = base / "codex/skills/obscura"
+            self.assertTrue((dest / "scripts/obscura.py").is_file())
+            self.assertTrue((dest / "agents/openai.yaml").is_file())
+            (dest / "SKILL.md").write_text("local changes")
+            personal.install_browser_skill(base)
+            self.assertEqual((dest / "SKILL.md").read_text(), "local changes")
+
+
 class Personal(unittest.TestCase):
     def test_private_pairing(self):
         m = {

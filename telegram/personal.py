@@ -72,6 +72,14 @@ def pair(api):
     raise SystemExit("Pairing expired. Run setup again.")
 
 
+def install_browser_skill(base):
+    # The standalone assistant has its own CODEX_HOME and no np sync.
+    source = Path(__file__).resolve().parents[1] / "agent-config/skills/obscura"
+    dest = base / "codex/skills/obscura"
+    if not os.path.lexists(dest):
+        shutil.copytree(source, dest)
+
+
 def main():
     os.umask(0o077)
     home = Path.home().resolve(strict=True)
@@ -105,6 +113,7 @@ def main():
     ]:
         d.mkdir(parents=True, exist_ok=True)
     base.chmod(0o700)
+    install_browser_skill(base)
     for name in (
         "bridge",
         "state",

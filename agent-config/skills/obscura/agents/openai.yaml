@@ -1,0 +1,3 @@
+interface:
+  display_name: "Obscura"
+  short_description: "Check UI behaviour and layouts at multiple screen sizes"
