@@ -50,7 +50,11 @@ browser --allow-private-network fetch "$url" \
 Each fetch opens a new page. For async flows, keyboard input, focus and real
 pointer events, use the project's browser harness or an isolated Obscura CDP
 session (`browser serve --help`). A DOM click alone cannot prove hit testing.
-Use app-specific readiness signals. Confirm engine-sensitive findings such as
+Use app-specific readiness signals. Compare the DOM state to the actual PNG.
+A native dialog can match `dialog[open]` while the capture still shows the
+underlying page. If they disagree, repeat the interaction in the target
+browser and inspect its screenshot before filing a bug or calling it fixed.
+Confirm engine-sensitive findings such as
 WebGL, native input, auth redirects or font rendering in the target browser.
 
 Clean up servers you started. Report what you exercised, actual outcomes and
