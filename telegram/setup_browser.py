@@ -39,6 +39,12 @@ cat > .local/share/telegram-codex/codex/auth.json
 def setup(user):
     if not re.fullmatch("[a-z][a-z0-9_]{1,30}", user):
         raise SystemExit("Expected your homelab username.")
+    if Path.home().parent == Path("/home/kanidm"):
+        raise SystemExit(
+            "You are on the homelab. Type exit to return to your laptop. "
+            "Clone https://github.com/scrungus/np.git on the laptop if needed, "
+            f"then run python3 ~/np/telegram/setup_browser.py {user} there."
+        )
     ssh = [
         "ssh",
         "-o",
@@ -50,7 +56,16 @@ def setup(user):
     ]
     host = user + "@100.66.242.14"
     run = subprocess.run
-    run([*ssh, host, CHECK], check=True)
+    result = run([*ssh, host, CHECK])
+    if result.returncode == 255:
+        raise SystemExit(
+            f"Check SSH from this laptop with ssh {host}. Verify the host fingerprint "
+            "with the administrator before accepting a new key. Then exit and retry on the laptop."
+        )
+    if result.returncode:
+        raise SystemExit(
+            "Check the Linux login and whether an assistant already exists."
+        )
     exists = run(
         [*ssh, host, "test -s .local/share/telegram-codex/codex/auth.json"]
     ).returncode

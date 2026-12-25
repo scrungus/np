@@ -7,6 +7,14 @@ import setup_browser as installer
 
 
 class BrowserSetup(unittest.TestCase):
+    def test_from_homelab_stops_before_ssh(self):
+        with patch.object(
+            Path, "home", return_value=Path("/home/kanidm/example")
+        ), patch.object(installer.subprocess, "run") as run:
+            with self.assertRaisesRegex(SystemExit, "return to your laptop"):
+                installer.setup("example")
+            run.assert_not_called()
+
     def test_fresh_session_only(self):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)
