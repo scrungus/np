@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 # Pin the reviewed bridge and installer for the remote installation.
-REVISION = "eb5d8d1dc1384c5579e885c31af6a41468f3188a"
+REVISION = "b4828048adc9a0132955bef44e6e57c7e0c8579e"
 CHECK = """set -eu
 test "$(id -un)" = "$USER"
 case "$(realpath "$HOME")" in /home/kanidm/*) ;; *) exit 1;; esac
