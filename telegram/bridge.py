@@ -112,7 +112,7 @@ def saved_usage(path, tid):
 
 
 def overview(session, thread, usage, limits):
-    model = thread.get("model") or os.getenv("ASSISTANT_MODEL", "gpt-6.3-astra")
+    model = thread.get("model") or os.getenv("ASSISTANT_MODEL", "subscription default" if s.LOCAL else "gpt-6.3-astra")
     effort = thread.get("reasoningEffort")
     lines = [f"**Session status · {session}**", f"Model: `{model}`"]
     if effort:
@@ -1288,7 +1288,7 @@ class Bridge:
                 self.finish_job(key, "interrupted")
                 self.say("Check interrupted job " + key)
             return
-        if not busy and now >= self.beat and now - self.idle > 90:
+        if not s.LOCAL and not busy and now >= self.beat and now - self.idle > 90:
             self.beat = now + self.interval
             self.set("beat", self.beat)
             tid, _ = await self.server.thread()
@@ -1333,7 +1333,7 @@ class Bridge:
                 print("memory sync paused", type(e).__name__)
                 if not warned:
                     self.say(
-                        "Memory sync paused. Check np-state for conflicts or authentication issues."
+                        "Local notes unavailable." if s.LOCAL else "Memory sync paused. Check np-state for conflicts or authentication issues."
                     )
                 warned = True
                 await asyncio.sleep(120)
@@ -1361,6 +1361,8 @@ def prepare():
         d.mkdir(exist_ok=True, parents=True)
     s.BASE.chmod(0o700)
     uploads.prepare()
+    if s.LOCAL:
+        return
     for name in ("AGENTS.md", "config.toml", "rules"):
         link = s.BASE / "codex" / name
         if not link.is_symlink():
@@ -1369,6 +1371,8 @@ def prepare():
 
 
 def update_skills():
+    if s.LOCAL:
+        return
     root = s.HOME / ".local/share/np-codex/source/agent-config"
     for src in [*(root / "skills").glob("*"), root / "homelab/skills/homelab-desktop"]:
         dest = s.BASE / "codex/skills" / src.name

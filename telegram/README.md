@@ -272,3 +272,24 @@ Checks run outside the bridge event loop. A transient read can retry after
 service rule, `/retrytask` after an attempt rechecks evidence only. A new write
 requires a new explicit task after reconciling the earlier attempt. To stop
 a check use `/cancel ID`. An in-flight read cannot reverse cancellation.
+
+## Personal Kanidm assistant
+
+After passkey setup, request Linux access with an SSH public key. Sign in to
+the homelab as the invited user. From a clean checkout run
+`python3 -Es telegram/personal.py`. This installs the CLI locally, prompts for
+a personal Codex login and reads a dedicated bot token at a hidden prompt.
+Open the temporary link in your own Telegram app, press Start and confirm the
+displayed account in the terminal. Keep the link and token private.
+
+Send `/status` in the private chat. The assistant uses its own Codex home and
+local notes. No shared profile enrollment is required. An administrator can
+enable user lingering for service after logout. Stop the service with
+`systemctl --user disable --now telegram-codex.service` before removing Linux
+access. Revoke the dedicated bot token when retiring it.
+
+For ARC editing, assign the ARC profile, link GitHub in Accounts and open ARC.
+Ask for a dashboard change and specify whether to publish it. The assistant
+runs `arc-edit pull`, edits the personal checkout, then runs `arc-edit publish`.
+Changes are public on the assigned branch. Controller edits require admin review.
+Use `arc-edit deploy` on a clean current checkout to retry dashboard deployment.

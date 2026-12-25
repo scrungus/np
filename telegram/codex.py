@@ -83,8 +83,9 @@ adding one and verify its ID and next run after ingestion. Use the CLI for all j
 The local CLI is assistant schedule --in 30m "summary" or --at 07:00 --daily "summary",
 assistant tasks, cancel ID, notify "text", background "investigation", remember "fact",
 journal "milestone". Use assistant night "task" for explicitly requested overnight jobs.
-Your code is in ~/np/telegram. Use shared np-codex for shared notes.
 """
+            if not s.LOCAL:
+                role += "Your code is in ~/np/telegram. Use shared np-codex for shared notes.\n"
         role += """
 Write final replies for a phone. Lead with the answer or outcome. Keep short replies simple.
 For longer replies use short paragraphs, short bold headings and compact bullets.
@@ -101,6 +102,8 @@ code blocks, IDs in inline code and links descriptive. Preserve important detail
             "sandbox": "read-only" if worker or event else "workspace-write",
             "model": os.getenv("ASSISTANT_MODEL", "gpt-6.3-astra"),
         }
+        if s.LOCAL and not os.getenv("ASSISTANT_MODEL"):
+            del args["model"]
         if event:
             args.update(
                 approvalPolicy="never",

@@ -12,10 +12,11 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 LONDON = ZoneInfo("Europe/London")
-HOME = Path.home()
+LOCAL = os.environ.get("TELEGRAM_LOCAL_PROFILE") == "1"
+HOME = Path.home().resolve() if LOCAL else Path.home()
 BASE = HOME / ".local/share/telegram-codex"
 REPO = HOME / ".local/share/np-state"
-PROFILE = REPO / "profiles/telegram"
+PROFILE = BASE / "profile" if LOCAL else REPO / "profiles/telegram"
 ORIGIN = "git@github.com:scrungus/np-state.git"
 DB = BASE / "state.db"
 INBOX = BASE / "work/inbox"
@@ -206,6 +207,30 @@ def publish(db):
     ):
         return
 
+    def write_notes():
+        paths = {PROFILE / "TASKS.md"}
+        for row in notes:
+            day = dt.datetime.fromtimestamp(row["due"], LONDON).date()
+            path = PROFILE / ("MEMORY.md" if row["kind"] == "remember" else f"journal/{day}.md")
+            if path.resolve() != path or sensitive(row["body"]):
+                raise ValueError("Invalid note")
+            path.parent.mkdir(exist_ok=True)
+            entry = "- " + row["body"]
+            if not path.exists() or entry not in path.read_text().splitlines():
+                with path.open("a") as f:
+                    print(entry, file=f)
+            paths.add(path)
+        taskfile = PROFILE / "TASKS.md"
+        if taskfile.resolve() != taskfile:
+            raise ValueError("Invalid path")
+        taskfile.write_text(tasks)
+        return paths
+
+    if LOCAL:
+        write_notes()
+        db.executemany("UPDATE jobs SET status='done' WHERE id=?", [(r["id"],) for r in notes])
+        return
+
     def run(*args):
         return subprocess.check_output(
             args, cwd=REPO, timeout=30, text=True, stderr=subprocess.DEVNULL
@@ -235,22 +260,7 @@ def publish(db):
         if git("rev-parse", "HEAD") != git("rev-parse", "origin/main"):
             git("merge", "--ff-only", "origin/main")
             return
-        paths = {PROFILE / "TASKS.md"}
-        for row in notes:
-            day = dt.datetime.fromtimestamp(row["due"], LONDON).date()
-            path = PROFILE / ("MEMORY.md" if row["kind"] == "remember" else f"journal/{day}.md")
-            if path.resolve() != path or sensitive(row["body"]):
-                raise ValueError("Invalid note")
-            path.parent.mkdir(exist_ok=True)
-            entry = "- " + row["body"]
-            if not path.exists() or entry not in path.read_text().splitlines():
-                with path.open("a") as f:
-                    print(entry, file=f)
-            paths.add(path)
-        taskfile = PROFILE / "TASKS.md"
-        if taskfile.resolve() != taskfile:
-            raise ValueError("Invalid path")
-        taskfile.write_text(tasks)
+        paths = write_notes()
         names = [str(p.relative_to(REPO)) for p in paths]
         if git("status", "--porcelain", "--", *names):
             git("add", "--", *names)
