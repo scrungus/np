@@ -293,3 +293,13 @@ Ask for a dashboard change and specify whether to publish it. The assistant
 runs `arc-edit pull`, edits the personal checkout, then runs `arc-edit publish`.
 Changes are public on the assigned branch. Controller edits require admin review.
 Use `arc-edit deploy` on a clean current checkout to retry dashboard deployment.
+
+### Browser login for a personal assistant
+
+If device codes are unavailable and your workspace permits this use, verify
+the homelab SSH host key on your first login. From your laptop with the Codex CLI
+installed, run `python3 telegram/setup_browser.py YOUR_USERNAME` in this checkout.
+The installer asks before signing in to a fresh isolated Codex home. It transfers
+only that new session file over SSH to your own assistant directory, removes the
+temporary laptop copy and runs the interactive bot setup. Existing assistant
+sessions are never overwritten. ARC campaign sign-in is separate.
