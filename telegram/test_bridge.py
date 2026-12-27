@@ -83,7 +83,7 @@ class TestBridge(BridgeFixture):
         self.assertEqual(call.args[2], "turn")
         doc, image = call.kwargs["attachment"]
         self.assertFalse(image)
-        self.assertEqual(doc.parent, s.BASE / "uploads")
+        self.assertEqual(doc.parent, s.BASE / "work/files")
         self.assertEqual(doc.read_bytes(), b"test")
         self.app.event(
             {
@@ -91,7 +91,32 @@ class TestBridge(BridgeFixture):
                 "params": {"threadId": "tid", "turn": {"status": "interrupted"}},
             }
         )
-        self.assertFalse(path.exists() or doc.exists())
+        uploads.prepare()
+        self.assertEqual(path.read_bytes(), b"\xff\xd8\xffphoto")
+        self.assertEqual(doc.read_bytes(), b"test")
+        self.assertEqual(doc.parent.stat().st_mode & 0o777, 0o700)
+        with patch("uploads.download", return_value=b"new"):
+            other, _ = await uploads.receive(self.tg, m["document"], "../../evil.txt")
+        self.assertNotEqual(other, doc)
+        self.assertEqual(other.parent, doc.parent)
+        self.assertEqual(doc.read_bytes(), b"test")
+        self.assertEqual(other.read_bytes(), b"new")
+
+    async def test_saved_upload_migration(self):
+        import uploads
+
+        previous = s.BASE / "uploads"
+        previous.mkdir()
+        old = previous / "attachment-sample.txt"
+        old.write_text("retained")
+        uploads.prepare()
+        saved = s.BASE / "work/files" / old.name
+        self.assertEqual(saved.read_text(), "retained")
+        saved.unlink()
+        saved.parent.rmdir()
+        saved.parent.symlink_to(previous)
+        with self.assertRaises(ValueError):
+            uploads.prepare()
 
     async def test_download_failures(self):
         import uploads

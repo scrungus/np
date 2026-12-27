@@ -11,7 +11,7 @@ import textwrap
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import codex
 import night
@@ -223,7 +223,6 @@ class Run:
     progress: float = 0
     cancelled: bool = False
     stopping: bool = False
-    attachments: list = field(default_factory=list)
 
 
 class Bridge:
@@ -692,8 +691,6 @@ class Bridge:
         if method != "turn/completed":
             return
         self.runs.pop(tid)
-        for path in run.attachments:
-            path.unlink(missing_ok=True)
         for key, entry in list(self.buttons.items()):
             if entry[2] == tid:
                 self.buttons.pop(key)
@@ -765,8 +762,6 @@ class Bridge:
             text = NIGHT + "\n" + text
         run = Run(kind, job, progress=time.time() - 20)
         self.runs[tid] = run
-        if attachment:
-            run.attachments.append(attachment[0])
         if kind == "chat":
             self.set("foreground", tid)
         try:
@@ -962,7 +957,6 @@ class Bridge:
                     text = NIGHT + "\n" + text
                 run = self.runs[tid]
                 if attachment:
-                    run.attachments.append(attachment[0])
                     await self.server.turn(tid, text, run.turn, attachment=attachment)
                 else:
                     await self.server.turn(tid, text, run.turn)
@@ -1085,19 +1079,15 @@ class Bridge:
                     "I couldn't download that attachment. Please resend it as a photo or file up to 20 MB."
                 )
                 return
-            path, image = attachment
+            _, image = attachment
             caption = (m.get("caption") or "").strip()
             text = caption or (
                 "Describe this image."
                 if image
                 else "Identify this file and ask what I want to do with it."
             )
-            try:
-                async with self.lock:
-                    await self.incoming(m, text, attachment)
-            finally:
-                if not any(path in run.attachments for run in self.runs.values()):
-                    path.unlink(missing_ok=True)
+            async with self.lock:
+                await self.incoming(m, text, attachment)
         elif m.get("text", "").strip():
             async with self.lock:
                 await self.incoming(m, m["text"].strip())

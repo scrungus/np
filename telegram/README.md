@@ -48,11 +48,12 @@ valid for two minutes. Unsupported requests fail closed.
 Send text, photos or files to start or steer. Put the request in the caption.
 Each attachment is processed separately. The bridge downloads up to 20 MiB
 per file after checking the private sender. JPEG, PNG and WebP use native
-Codex image input. Other files are available to local tools for that turn.
-Format support depends on installed tools. Resend files to reopen them on
-later turns. Temporary copies under the private uploads directory are
-removed at completion, interruption or service restart. Telegram and native
-Codex history can retain content. Avoid sending secrets.
+Codex image input. The bridge stores each download in the assistant's private
+`work/files/` directory. Each copy has a distinct name, even for repeated
+uploads. Files survive completion, interruption and restarts. Ask the bot
+to reuse, organize or delete them. There is no automatic expiry. Sharing a
+file with a campaign requires your explicit instruction. Deleting the local
+copy leaves Telegram and Codex history unchanged. Avoid sending secrets.
 
 /status shows the model, reasoning effort, latest context usage and account
 limits with London reset times. /tasks shows activity and outstanding jobs.

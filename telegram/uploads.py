@@ -2,6 +2,7 @@
 
 import asyncio
 import http.client
+import os
 import re
 import tempfile
 import urllib.request
@@ -13,15 +14,33 @@ LIMIT = 20 * 1024 * 1024
 ERRORS = (OSError, ValueError, KeyError, http.client.HTTPException)
 
 
+def directory():
+    work = s.BASE / "work"
+    if work.is_symlink():
+        raise ValueError("Invalid working directory")
+    root = work / "files"
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if root.is_symlink() or root.stat().st_uid != os.getuid():
+        raise ValueError("Invalid attachment directory")
+    root.chmod(0o700)
+    return root
+
+
 def prepare():
-    root = s.BASE / "uploads"
-    root.mkdir(mode=0o700, exist_ok=True)
-    if root.is_symlink():
-        raise ValueError("Invalid upload directory")
-    # Only the service calls this at startup, after any previous turns have stopped.
-    for file in root.glob("attachment-*"):
-        if file.is_file():
-            file.unlink()
+    root = directory()
+    previous = s.BASE / "uploads"
+    if previous.is_symlink() or not previous.is_dir():
+        return
+    for path in previous.glob("attachment-*"):
+        if path.is_symlink() or not path.is_file() or path.stat().st_uid != os.getuid():
+            continue
+        # Preserve any previous download left by an interrupted turn. Never
+        # overwrite a file the assistant has already organized.
+        try:
+            os.link(path, root / path.name, follow_symlinks=False)
+        except FileExistsError:
+            continue
+        path.unlink()
 
 
 def select(msg):
@@ -53,7 +72,8 @@ async def receive(tg, obj, name):
     if info.get("file_size", 0) > LIMIT:
         raise ValueError("Too large")
     data = await asyncio.to_thread(download, tg.token, info["file_path"])
-    # Use a generated name and a harmless suffix, never a sender-supplied path.
+    # Keep a readable hint while treating the remote filename as untrusted.
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "-", Path(name).stem).strip("-_")[:64] or "file"
     suffix = Path(name).suffix
     if not re.fullmatch(r"\.[a-zA-Z0-9]{1,12}", suffix):
         suffix = ".bin"
@@ -65,7 +85,7 @@ async def receive(tg, obj, name):
     elif data.startswith(b"RIFF") and data[8:12] == b"WEBP":
         image, suffix = True, ".webp"
     with tempfile.NamedTemporaryFile(
-        dir=s.BASE / "uploads", prefix="attachment-", suffix=suffix, delete=False
+        dir=directory(), prefix=f"attachment-{stem}-", suffix=suffix, delete=False
     ) as f:
         f.write(data)
     return Path(f.name), image
