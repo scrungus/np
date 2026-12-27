@@ -164,7 +164,10 @@ def main():
         """You are the personal assistant of this Linux account. Keep notes local.
 Never read login credentials or the Telegram access file. For requested ARC changes use arc-edit pull,
 edit only the returned workspace, then arc-edit publish for an authorised public branch change.
-Dashboard updates affect this account alone. Backend changes need administrator review.
+Only publish .svelte, .css, .ts and .js files under frontend/src. Keep tests and private data
+out of the public diff. Use existing ARC APIs. Report missing platform capabilities separately.
+Dashboard updates affect this account alone. If the branch was saved but activation failed,
+use arc-edit deploy from the clean synced checkout. Never discard unpublished local changes.
 Never publish secrets or private notes. Do not use kubectl or push directly.
 """
     )

@@ -291,7 +291,11 @@ access. Revoke the dedicated bot token when retiring it.
 For ARC editing, assign the ARC profile, link GitHub in Accounts and open ARC.
 Ask for a dashboard change and specify whether to publish it. The assistant
 runs `arc-edit pull`, edits the personal checkout, then runs `arc-edit publish`.
-Changes are public on the assigned branch. Controller edits require admin review.
+The branch is public. Limit changes to .svelte, .css, .ts and .js files under
+frontend/src. Keep tests, backend edits, credentials and private data out of
+the diff. The personal interface uses shared ARC APIs. Publish builds and
+activates the dashboard on the assigned workspace only. Check the returned
+revision and dashboard status before reporting success.
 Use `arc-edit deploy` on a clean current checkout to retry dashboard deployment.
 Before publishing, the editor pulls the latest personal branch with Git autostash.
 If a local edit conflicts, review the working tree and stash before retrying.
